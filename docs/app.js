@@ -162,8 +162,7 @@
   kart.getPane("overlegg").style.zIndex = 430;
   kart.createPane("overlegg-punkter");
   kart.getPane("overlegg-punkter").style.zIndex = 445;
-  // SVG, så faresonene kan skraveres og ikke forveksles med eiendommenes farger
-  const overleggRenderer = L.svg({ padding: 0.5, pane: "overlegg" });
+  const overleggRenderer = L.canvas({ padding: 0.5, tolerance: 2, pane: "overlegg" });
   const overleggPunktRenderer = L.canvas({ padding: 0.5, tolerance: 3, pane: "overlegg-punkter" });
   const FAREGRAD = { "Høy": FARGE.rod, "Middels": FARGE.gul, "Lav": FARGE.morkBeige, "Ingen": FARGE.beige };
   const KONSEKVENS = { 1: "Mindre alvorlig", 2: "Alvorlig", 3: "Meget alvorlig" };
@@ -206,12 +205,11 @@
       const lag = L.geoJSON(sortert, {
         renderer: overleggRenderer, pane: "overlegg",
         style: (f) => (f.properties.t === "u"
-          ? { color: FARGE.morkBla, weight: 1.5, dashArray: "5 4", fillColor: "url(#kv-utlop)", fillOpacity: 1 }
+          ? { color: FARGE.morkBla, weight: 1.5, dashArray: "5 4", fillColor: monster().utlop, fillOpacity: 1 }
           : { color: FAREGRAD[f.properties.fg] === FARGE.beige ? FARGE.morkBeige : FAREGRAD[f.properties.fg] || FARGE.morkBeige,
-            weight: 2.5, fillColor: `url(#kv-${(f.properties.fg || "ingen").toLowerCase().replace("ø", "o")})`, fillOpacity: 1 }),
+            weight: 2.5, fillColor: monster()[f.properties.fg] || monster().Ingen, fillOpacity: 1 }),
         onEachFeature: (f, l) => l.bindPopup(() => kvikkleirePopup(f.properties), { maxWidth: 320 })
       });
-      lag.once("add", lagSkravur);
       return lag;
     }
     const gruppe = L.layerGroup();
@@ -223,22 +221,44 @@
     return gruppe;
   }
 
-  // Skravurmønstre i SVG-laget: svarte og fargede striper, så sonene skiller seg fra eiendomsfargene
-  function lagSkravur() {
-    const svg = overleggRenderer._container;
-    if (!svg || svg.querySelector("#kv-hoy")) return;
-    const ns = "http://www.w3.org/2000/svg";
-    const defs = document.createElementNS(ns, "defs");
-    const moenster = (id, farge, bredde, avstand) =>
-      `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${avstand}" height="${avstand}" patternTransform="rotate(45)">` +
-      `<rect width="${avstand}" height="${avstand}" fill="${farge}" fill-opacity="0.18"/>` +
-      `<line x1="0" y1="0" x2="0" y2="${avstand}" stroke="${farge}" stroke-width="${bredde}"/>` +
-      `<line x1="${bredde + 1}" y1="0" x2="${bredde + 1}" y2="${avstand}" stroke="#000" stroke-width="1"/></pattern>`;
-    defs.innerHTML = moenster("kv-hoy", FAREGRAD["Høy"], 3, 8) + moenster("kv-middels", FAREGRAD.Middels, 3, 10) +
-      moenster("kv-lav", FARGE.morkBeige, 2, 12) + moenster("kv-ingen", FARGE.morkBeige, 1, 14) +
-      `<pattern id="kv-utlop" patternUnits="userSpaceOnUse" width="6" height="6"><circle cx="3" cy="3" r="1" fill="${FARGE.morkBla}"/></pattern>`;
-    svg.insertBefore(defs, svg.firstChild);
+  // Skravurmønstre (canvas), så faresonene ikke forveksles med eiendommenes farger
+  function skravur(farge, bredde, avstand) {
+    const c = document.createElement("canvas");
+    c.width = c.height = avstand;
+    const g = c.getContext("2d");
+    g.globalAlpha = 0.18;
+    g.fillStyle = farge;
+    g.fillRect(0, 0, avstand, avstand);
+    g.globalAlpha = 1;
+    const strek = (f, w, forskyv) => {
+      g.strokeStyle = f;
+      g.lineWidth = w;
+      for (const k of [-avstand, 0, avstand]) {
+        g.beginPath();
+        g.moveTo(k + forskyv, avstand);
+        g.lineTo(k + forskyv + avstand, 0);
+        g.stroke();
+      }
+    };
+    strek(farge, bredde, 0);
+    strek("#000", 1, bredde);
+    return g.createPattern(c, "repeat");
   }
+  function prikker(farge) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 6;
+    const g = c.getContext("2d");
+    g.fillStyle = farge;
+    g.beginPath();
+    g.arc(3, 3, 1, 0, 2 * Math.PI);
+    g.fill();
+    return g.createPattern(c, "repeat");
+  }
+  let MONSTER = null;
+  const monster = () => MONSTER || (MONSTER = {
+    "Høy": skravur(FAREGRAD["Høy"], 3, 8), "Middels": skravur(FAREGRAD.Middels, 3, 10),
+    "Lav": skravur(FARGE.morkBeige, 2, 12), "Ingen": skravur(FARGE.morkBeige, 1, 14), utlop: prikker(FARGE.morkBla)
+  });
 
   function settOverlegg(id, paa) {
     const o = overlegg[id];
@@ -250,7 +270,7 @@
     }
     const vis = () => { if (o.paa && o.lag) o.lag.addTo(kart); lagTegnforklaring(); };
     if (o.lag) { vis(); return; }
-    hentJson(`data/${o.fil}?v=15`).then((d) => { o.lag = lagOverlegg(id, d); vis(); })
+    hentJson(`data/${o.fil}?v=16`).then((d) => { o.lag = lagOverlegg(id, d); vis(); })
       .catch(() => { o.paa = false; const el = document.querySelector(`[data-overlegg="${id}"]`); if (el) el.checked = false; });
   }
 
@@ -279,6 +299,76 @@
   });
   new OverleggKontroll().addTo(kart);
   const punktRenderer = L.canvas({ padding: 0.5, tolerance: 3, pane: "punkter" });
+  // ---------- Felles musehåndtering for alle tegneflater ----------
+  // Hvert canvas-lag er en flate over hele kartet. Den øverste ville ellers fange musen, også
+  // når den er tom, så lagene under (eiendommene) ikke fikk peker eller klikk. Flatene tar derfor
+  // ikke imot musen selv (CSS), og hendelsene sendes til laget som faktisk har noe under pekeren.
+  // Prioritet: punkter, fredede bygg, eiendommer, kvikkleire, øvrige lag (ruter, skolekretser).
+  const kartEl = kart.getContainer();
+  function prioritet(r) {
+    const pane = r.options.pane;
+    if (pane === "punkter") return 6;
+    if (pane === "overlegg-punkter") return 5;
+    if (r === renderer) return 4;
+    if (pane === "overlegg") return 3;
+    return 2;
+  }
+  function harTreff(r, pt) {
+    for (let o = r._drawFirst; o; o = o.next) {
+      if (o.layer.options.interactive && o.layer._containsPoint(pt)) return true;
+    }
+    return false;
+  }
+  function lagUnderPekeren(e) {
+    const pt = kart.mouseEventToLayerPoint(e);
+    const flater = Object.values(kart._layers).filter((l) => l instanceof L.Canvas && l._container)
+      .sort((a, b) => prioritet(b) - prioritet(a));
+    return flater.find((r) => harTreff(r, pt)) || null;
+  }
+  const utenfor = (e) => !e.target.closest || !!e.target.closest(".leaflet-control, .leaflet-popup, .leaflet-marker-icon, .leaflet-tooltip");
+  let svevendeFlate = null;
+  let ventendeBevegelse = null;
+  function slippSveving(e) {
+    if (svevendeFlate) svevendeFlate._handleMouseOut(e);
+    svevendeFlate = null;
+    kartEl.classList.remove("over-objekt");
+  }
+  function behandleBevegelse() {
+    const e = ventendeBevegelse;
+    ventendeBevegelse = null;
+    if (!e || kart.dragging.moving() || kart._animatingZoom) return;
+    if (utenfor(e)) { slippSveving(e); return; }
+    const r = lagUnderPekeren(e);
+    if (svevendeFlate && svevendeFlate !== r) svevendeFlate._handleMouseOut(e);
+    svevendeFlate = r;
+    if (r) r._onMouseMove(e);
+    kartEl.classList.toggle("over-objekt", !!r);
+  }
+  let sisteBevegelse = null;
+  kartEl.addEventListener("mousemove", (e) => {
+    if (!ventendeBevegelse) requestAnimationFrame(behandleBevegelse);
+    ventendeBevegelse = sisteBevegelse = e;
+  }, true);
+  kartEl.addEventListener("mouseleave", (e) => { sisteBevegelse = null; slippSveving(e); });
+  ["click", "dblclick", "mousedown", "mouseup", "contextmenu"].forEach((type) => {
+    kartEl.addEventListener(type, (e) => {
+      if (utenfor(e)) return;
+      const r = lagUnderPekeren(e);
+      if (!r) return;
+      r._onClick(e);
+      // Klikket treffer kartrammen selv, så kartets egen håndtering ville ellers kjøre etterpå
+      // og lukke boksen som nettopp ble åpnet.
+      // Klikk på et lag er aldri et klikk på bakgrunnen; trykk og slipp får gå videre, så kartet kan dras.
+      if (e._stopped || ["click", "dblclick", "contextmenu"].includes(type)) e.stopImmediatePropagation();
+    }, true);
+  });
+  // Etter panorering eller zoom kan noe nytt ligge under pekeren uten at musen er flyttet
+  kart.on("moveend zoomend", () => {
+    if (!sisteBevegelse || !kartEl.matches(":hover")) return;
+    if (!ventendeBevegelse) requestAnimationFrame(behandleBevegelse);
+    ventendeBevegelse = sisteBevegelse;
+  });
+
   let bakgrunnslag = null;
   let hovedlag = null;
   let punktlag = null;
@@ -396,7 +486,7 @@
   ];
   let tomtForm = null;
   let tomtTerreng = null;
-  const lastTomtTerreng = () => tomtTerreng || (tomtTerreng = hentJson("data/tomt_terreng.json?v=15").catch(() => null));
+  const lastTomtTerreng = () => tomtTerreng || (tomtTerreng = hentJson("data/tomt_terreng.json?v=16").catch(() => null));
   const RETNING_NAVN = { N: "nord", "NØ": "nordøst", "Ø": "øst", "SØ": "sørøst", S: "sør", SV: "sørvest", V: "vest", NV: "nordvest" };
 
   function terrengHtml(p, tt) {
@@ -419,7 +509,7 @@
   }
   const tomtCache = new Map();   // ferdig HTML per eiendom, så boksen kan tegnes på nytt uten ny beregning
   let maalCache = null;
-  const lastTomtForm = () => tomtForm || (tomtForm = hentJson("data/tomt_form.json?v=15").catch(() => null));
+  const lastTomtForm = () => tomtForm || (tomtForm = hentJson("data/tomt_form.json?v=16").catch(() => null));
 
   function brukbarhetHtml(p, tf) {
     const t = tf && tf.tomter[p.e];
@@ -1048,7 +1138,7 @@
     .then((gj) => {
       data = gj.features;
       eiendomPerNokkel = new Map(data.map((f) => [f.properties.e, f.properties]));
-      return Promise.allSettled(["skoler", "barnehager", "idrett", "bygg_formal", "brannstasjoner"].map((n) => hentJson(`data/${n}.json?v=15`)));
+      return Promise.allSettled(["skoler", "barnehager", "idrett", "bygg_formal", "brannstasjoner"].map((n) => hentJson(`data/${n}.json?v=16`)));
     })
     .then(([sk, bh, id, by, br]) => {
       const verdi = (r) => (r.status === "fulfilled" ? r.value : null);

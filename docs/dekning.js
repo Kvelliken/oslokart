@@ -37,6 +37,7 @@
   let bil = false;       // responstid med bil (brannstasjoner) i stedet for gangavstand
   const geo = {};
   let rutelag = null;
+  let ruteRenderer = null;   // én felles tegneflate for rutene, i stedet for en ny hver gang
   let forslagslag = null;
   let markering = null;
   let R = null;
@@ -79,7 +80,7 @@
 
   function last() {
     if (lasting) return lasting;
-    lasting = Promise.all([hent("data/dekning_grunnlag.json?v=15"), hent("data/dekning_nett.json?v=15")])
+    lasting = Promise.all([hent("data/dekning_grunnlag.json?v=16"), hent("data/dekning_nett.json?v=16")])
       .then(([g, n]) => {
         G = g; N = NW = n;
         byggNett();
@@ -106,7 +107,7 @@
 
   function lastBil() {
     if (lastingBil) return lastingBil;
-    lastingBil = hent("data/dekning_kjorenett.json?v=15").then((k) => {
+    lastingBil = hent("data/dekning_kjorenett.json?v=16").then((k) => {
       const forrige = N;
       NB = N = { lon: k.lon, lat: k.lat, kanter: k.kanter };
       byggNett();
@@ -119,7 +120,7 @@
 
   function hentGeo(niva) {
     if (geo[niva]) return Promise.resolve(geo[niva]);
-    return hent(`data/omrader_${niva}.geojson?v=15`).then((g) => (geo[niva] = g));
+    return hent(`data/omrader_${niva}.geojson?v=16`).then((g) => (geo[niva] = g));
   }
 
   // ---------- Nett ----------
@@ -525,7 +526,7 @@
     if (rutelag) kart.removeLayer(rutelag);
     rutelag = null;
     if (!aktiv || !R) return;
-    const rend = L.canvas({ padding: 0.5 });
+    const rend = ruteRenderer || (ruteRenderer = L.canvas({ padding: 0.5 }));
     rutelag = L.layerGroup();
     const fmt = api.fmt;
     if (R.bil) {

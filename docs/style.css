@@ -352,3 +352,7 @@ h1 { font-size: 24px; margin-bottom: 4px; }
 .tegnforklaring i.kv-middels { border-color: #f9c66b; background: repeating-linear-gradient(45deg, #f9c66b 0 3px, #000 3px 4px, rgba(249,198,107,.18) 4px 10px); }
 .tegnforklaring i.kv-lav { border-color: #d0bfae; background: repeating-linear-gradient(45deg, #d0bfae 0 2px, #000 2px 3px, rgba(208,191,174,.18) 3px 12px); }
 .tegnforklaring i.stiplet { border: 1.5px dashed var(--mork-bla); background: radial-gradient(var(--mork-bla) 1px, transparent 1.2px) 0 0 / 6px 6px; }
+
+/* Tegneflatene tar ikke imot musen selv; app.js sender hendelsene til laget under pekeren */
+.leaflet-container .leaflet-pane > canvas { pointer-events: none; }
+.leaflet-container.over-objekt:not(.leaflet-dragging) { cursor: pointer; }
